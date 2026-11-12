@@ -9,7 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBasic
 from fastapi import Security
 from keyphrase_curation import as_bool, config
-from keyphrase_curation.api import annotation_file, user, keyphrase, topic, cluster
+from keyphrase_curation.api import \
+    admin, annotation_file, user, keyphrase, topic, cluster
 from keyphrase_curation.util.security \
     import get_current_user
 
@@ -36,6 +37,7 @@ if origins:
 
 app.include_router(topic.router, prefix="/topic", tags=["topics"])
 app.include_router(user.router, prefix="/users", tags=["users"])
+app.include_router(admin.router, prefix="/admin", tags=["admin"])
 app.include_router(keyphrase.router, prefix="/keyphrases", tags=["keyphrases"])
 app.include_router(cluster.router, prefix="/clusters", tags=["clusters"])
 app.include_router(

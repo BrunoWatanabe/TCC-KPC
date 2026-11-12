@@ -108,8 +108,31 @@ grupo controla o Docker, o que equivale a ter acesso de administrador.
 
 ## Usuários e atribuições
 
-O script `manage_users.py` grava o `attributions.toml` e cria os arquivos de
-anotação em branco. As mudanças valem na hora, sem reiniciar nada.
+O cadastro fica no `attributions.toml`, e cada tópico atribuído ganha um
+arquivo de anotação em branco. As mudanças valem na hora, sem reiniciar nada.
+
+### Pela tela de administração
+
+Quem tem o papel de administrador vê o botão **Administração** no topo da
+seleção de tópicos. Na tela dá para criar usuários, atribuir tópicos a
+anotadores, montar a dupla de anotadores de cada adjudicador e trocar
+senhas. Sem senha digitada, o site gera uma aleatória e a mostra uma única
+vez.
+
+O primeiro administrador é criado pelo terminal, uma vez só:
+
+```bash
+# dá o papel a um usuário que já existe
+docker compose exec backend python scripts/manage_users.py admin bruno
+# ou cria um usuário já administrador
+docker compose exec backend python scripts/manage_users.py add chefe --generate --admin
+# tira o papel
+docker compose exec backend python scripts/manage_users.py admin bruno --revoke
+```
+
+### Pelo terminal
+
+O script `manage_users.py` faz o mesmo que a tela:
 
 ```bash
 # anotadores (pede a senha duas vezes)

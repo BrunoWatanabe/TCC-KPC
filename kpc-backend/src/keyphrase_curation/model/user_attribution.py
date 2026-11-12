@@ -48,6 +48,10 @@ class UserAttribution():
         annotation_profile = self.attributions[user]['attributions'][topic]['profile']
         return annotation_profile
 
+    def is_admin(self, user):
+        '''Administers users and attributions (role = "admin")'''
+        return self.attributions.get(user, {}).get('role') == 'admin'
+
     def validate_password(self, user, plain_password):
         if user not in self.get_users():
             return False

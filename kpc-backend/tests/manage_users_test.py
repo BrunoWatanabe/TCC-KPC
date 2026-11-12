@@ -1,18 +1,23 @@
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from keyphrase_curation import config
+from keyphrase_curation.model import user_admin as manage_users
 from keyphrase_curation.model.user_attribution import UserAttribution
 
 CLUSTER_IDS_LENGTH = 33
 SCRIPT_PATH = Path(os.getcwd()) / 'scripts' / 'manage_users.py'
 
-spec = importlib.util.spec_from_file_location('manage_users', SCRIPT_PATH)
-manage_users = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(manage_users)
+spec = importlib.util.spec_from_file_location('manage_users_cli', SCRIPT_PATH)
+manage_users_cli = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(manage_users_cli)
 
 
 def write_dataset(dataset_path):
@@ -170,6 +175,93 @@ class TestManageUsers(unittest.TestCase):
             data = json.load(f)
         self.assertEqual(blank['keyphrases'], data['keyphrases'])
         self.assertEqual(blank['clusters'].keys(), data['clusters'].keys())
+
+    def test_admin_role(self):
+        existing = (
+            b'[admin] # admin profile\r\n'
+            b'password = "hash"\r\n')
+        self.attributions_filepath.write_bytes(existing)
+        self.add_annotator('maria', ['topic_a'])
+        attributions = self.attributions()
+        attributions.add_user('chefe', 'chefe-password', admin=True)
+        attributions.set_admin('maria')
+        attributions.save()
+
+        model = UserAttribution(str(self.attributions_filepath))
+        self.assertTrue(model.is_admin('chefe'))
+        self.assertTrue(model.is_admin('maria'))
+        # the old account named "admin" has no role
+        self.assertFalse(model.is_admin('admin'))
+        self.assertEqual(model.get_topics('maria'), ['topic_a'])
+        self.assertTrue(model.validate_password('maria', 'first-password'))
+        content = self.attributions_filepath.read_bytes()
+        self.assertTrue(content.startswith(existing))
+        self.assertNotIn(b'\n', content.replace(b'\r\n', b''))
+
+        attributions = self.attributions()
+        attributions.set_admin('maria', False)
+        # granting twice keeps a single role line
+        attributions.set_admin('chefe')
+        attributions.save()
+        model = UserAttribution(str(self.attributions_filepath))
+        self.assertFalse(model.is_admin('maria'))
+        self.assertTrue(model.is_admin('chefe'))
+        self.assertEqual(
+            self.attributions_filepath.read_text().count('role = '), 1)
+        with self.assertRaises(manage_users.ManageUsersError):
+            self.attributions().set_admin('nobody')
+
+    def test_summary(self):
+        self.add_annotator('maria', ['topic_a', 'topic_b'])
+        self.add_annotator('joao', ['topic_a'])
+        attributions = self.attributions()
+        attributions.add_user('ana', 'adjudicator-password', admin=True)
+        attributions.assign_adjudicator('ana', 'topic_a', ['joao', 'maria'])
+        attributions.save()
+        os.remove(self.dataset_path / 'annotations/maria/topic_b.json')
+
+        summary = {user['username']: user
+                   for user in self.attributions().summary()}
+        self.assertEqual(summary['ana'], {
+            'username': 'ana', 'is_admin': True, 'annotator_topics': [],
+            'adjudications': [
+                {'topic': 'topic_a', 'annotators': ['joao', 'maria']}],
+            # the blank file of ana was not created
+            'missing_files': ['topic_a']})
+        self.assertEqual(summary['maria']['annotator_topics'],
+                         ['topic_a', 'topic_b'])
+        self.assertEqual(summary['maria']['missing_files'], ['topic_b'])
+        self.assertEqual(self.attributions().topics(), [
+            {'name': 'topic_a', 'has_embeddings': True},
+            {'name': 'topic_b', 'has_embeddings': True},
+            {'name': 'topic_c', 'has_embeddings': False}])
+
+    def run_cli(self, *argv):
+        output = io.StringIO()
+        paths = {'dataset_path': str(self.dataset_path),
+                 'attributions_filepath': str(self.attributions_filepath),
+                 'cluster_ids_length': CLUSTER_IDS_LENGTH}
+        with mock.patch.dict(config, paths), \
+                contextlib.redirect_stdout(output), \
+                contextlib.redirect_stderr(output):
+            status = manage_users_cli.main(list(argv))
+        return status, output.getvalue()
+
+    def test_cli(self):
+        status, output = self.run_cli(
+            'add', 'maria', '--generate', '--admin', '--topics', 'topic_a')
+        self.assertEqual(status, 0)
+        self.assertIn('Senha gerada para maria', output)
+        self.assertEqual(self.run_cli('admin', 'maria', '--revoke')[0], 0)
+        status, output = self.run_cli('list')
+        self.assertEqual(status, 0)
+        self.assertIn('topic_a', output)
+        self.assertNotIn('(admin)', output)
+        self.assertEqual(self.run_cli('admin', 'maria')[0], 0)
+        self.assertIn('maria (admin)', self.run_cli('list')[1])
+        status, output = self.run_cli('assign', 'maria', 'topic_c')
+        self.assertEqual(status, 1)
+        self.assertIn('não tem embeddings', output)
 
 
 if __name__ == '__main__':

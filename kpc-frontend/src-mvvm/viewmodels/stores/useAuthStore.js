@@ -23,6 +23,8 @@ export const useAuthStore = create(
       isAuthenticated: false,
       user: null,
       token: null,
+      // administra usuários e atribuições (tela /admin); o backend confere
+      isAdmin: false,
       error: null,
       loading: false,
 
@@ -49,6 +51,7 @@ export const useAuthStore = create(
             isAuthenticated: true,
             user: userEntity,
             token,
+            isAdmin: response.is_admin === true,
             error: null,
             loading: false,
           });
@@ -82,6 +85,7 @@ export const useAuthStore = create(
           isAuthenticated: false,
           user: null,
           token: null,
+          isAdmin: false,
           error: null,
           loading: false,
         });
@@ -145,6 +149,7 @@ export const useAuthStore = create(
           ? { username: state.user.username, token: state.user.token }
           : null,
         token: state.token,
+        isAdmin: state.isAdmin,
       }),
       onRehydrateStorage:
         () =>

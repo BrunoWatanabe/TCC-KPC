@@ -89,7 +89,8 @@ async def list_users(user: str = Depends(get_current_user)):
 @router.get("/whoami")
 @router.get("/whoami/", include_in_schema=False)
 async def whoami(user: str = Depends(get_current_user)):
-    return {"username": user}
+    return {"username": user,
+            "is_admin": UserAttributionController().is_admin(user)}
 
 
 @router.post("/login")
@@ -112,7 +113,8 @@ async def login(request: Request,
     return {
         "access_token": access_token,
         "token_type": "bearer",
-        "username": form_data.username
+        "username": form_data.username,
+        "is_admin": UserAttributionController().is_admin(form_data.username)
     }
 
 # Alias para compatibilidade com Swagger UI

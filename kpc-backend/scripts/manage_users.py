@@ -18,6 +18,10 @@ Uso (de kpc-backend, com src no PYTHONPATH):
         --annotators maria joao
     python scripts/manage_users.py password maria
     python scripts/manage_users.py list
+    python scripts/manage_users.py export   # regrava o mapeamento
+
+Toda mudança regrava dataset/annotations/attributions.json: quem anota ou
+adjudica cada tópico, sem senhas, para versionar junto com as anotações.
 
 No servidor (deploy/README.md):
     docker compose exec backend python scripts/manage_users.py list
@@ -115,6 +119,10 @@ def main(argv=None):
 
     commands.add_parser('list', help='lista usuários e atribuições')
 
+    commands.add_parser(
+        'export', help='regrava o mapeamento de quem anota cada tópico '
+                       '(annotations/attributions.json, sem senhas)')
+
     args = parser.parse_args(argv)
 
     try:
@@ -123,6 +131,9 @@ def main(argv=None):
             config['cluster_ids_length'])
         if args.command == 'list':
             list_attributions(attributions)
+            return 0
+        if args.command == 'export':
+            print(f'{attributions.export_mapping()} atualizado.')
             return 0
 
         generated_password = None

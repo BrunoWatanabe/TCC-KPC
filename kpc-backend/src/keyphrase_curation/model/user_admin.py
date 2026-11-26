@@ -11,6 +11,12 @@ O arquivo de atribuições só recebe tabelas novas no final, ou a troca de
 linhas da tabela de um usuário (senha e papel), então o conteúdo existente é
 mantido como está. Arquivos de anotação que já existem nunca são
 sobrescritos.
+
+A cada mudança, o mapeamento de quem anota ou adjudica cada tópico, sem
+senhas nem papéis, é regravado em dataset/annotations/attributions.json. Ele
+fica junto das anotações e é versionado com elas, para que as métricas de
+concordância (scripts/agreement_report.py) possam ser refeitas sem o
+cadastro.
 '''
 import csv
 import json
@@ -36,6 +42,8 @@ PASSWORD_LINE_PATTERN = re.compile(r'^\s*password\s*=')
 ROLE_LINE_PATTERN = re.compile(r'^\s*role\s*=')
 ADMIN_ROLE = 'admin'
 MIN_PASSWORD_LENGTH = 8
+# relative to the dataset, next to the annotation files it describes
+MAPPING_RELATIVE_PATH = Path('annotations') / 'attributions.json'
 
 
 class ManageUsersError(Exception):
@@ -164,6 +172,16 @@ class Attributions:
                 'missing_files': missing_files,
             })
         return users
+
+    def mapping(self):
+        '''{user: {topic: attribution}} of the users with topics, without
+        passwords and roles: who annotates or adjudicates each topic, and in
+        which files'''
+        return {user: self.attributions(user) for user in self.users()
+                if self.attributions(user)}
+
+    def mapping_filepath(self):
+        return self.dataset_path / MAPPING_RELATIVE_PATH
 
     # checks
 
@@ -328,6 +346,19 @@ class Attributions:
             json.dump(data, f, indent=4)
         return True
 
+    def export_mapping(self):
+        '''Writes the mapping to annotations/attributions.json; keys are
+        sorted, so a change shows up as a small diff'''
+        filepath = self.mapping_filepath()
+        filepath.parent.mkdir(parents=True, exist_ok=True)
+        tmp_filepath = filepath.with_name(filepath.name + '.tmp')
+        with open(tmp_filepath, 'w', encoding='utf-8', newline='\n') as f:
+            json.dump(self.mapping(), f, indent=4, sort_keys=True,
+                      ensure_ascii=False)
+            f.write('\n')
+        os.replace(tmp_filepath, filepath)
+        return filepath
+
     def save(self):
         self.filepath.parent.mkdir(parents=True, exist_ok=True)
         tmp_filepath = self.filepath.with_name(self.filepath.name + '.tmp')
@@ -335,3 +366,4 @@ class Attributions:
             f.write(self.text)
         # the backend reads the file on every request: swap it in one step
         os.replace(tmp_filepath, self.filepath)
+        self.export_mapping()

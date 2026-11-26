@@ -125,6 +125,10 @@ class TestAdminApi(unittest.TestCase):
             ['annotations/maria/topic_a.kpc', 'annotations/joao/topic_a.kpc'])
         self.assertTrue(
             (self.dataset_path / 'annotations/ana/topic_a.json').exists())
+        with open(self.dataset_path / 'annotations/attributions.json') as f:
+            mapping = json.load(f)
+        self.assertEqual(sorted(mapping), ['ana', 'joao', 'maria'])
+        self.assertEqual(mapping['ana']['topic_a']['profile'], 'adjudicator')
 
         response = self.client.post(
             '/admin/users/maria/password', headers=headers, json={})
@@ -142,6 +146,8 @@ class TestAdminApi(unittest.TestCase):
     def test_invalid_changes_answer_400_and_change_nothing(self):
         headers = token('chefe')
         before = self.attributions_filepath.read_bytes()
+        mapping_filepath = self.dataset_path / 'annotations/attributions.json'
+        mapping_before = mapping_filepath.read_bytes()
         invalid = [
             ('/admin/users', {'username': 'Maria Silva'}),
             ('/admin/users', {'username': 'maria'}),
@@ -162,6 +168,7 @@ class TestAdminApi(unittest.TestCase):
             self.assertEqual(response.status_code, 400, (path, body))
             self.assertTrue(response.json()['detail'])
         self.assertEqual(self.attributions_filepath.read_bytes(), before)
+        self.assertEqual(mapping_filepath.read_bytes(), mapping_before)
         self.assertFalse((self.dataset_path / 'annotations/pedro').exists())
 
 

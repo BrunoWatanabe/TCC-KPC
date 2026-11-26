@@ -15,9 +15,18 @@ from keyphrase_curation.model.user_attribution import UserAttribution
 CLUSTER_IDS_LENGTH = 33
 SCRIPT_PATH = Path(os.getcwd()) / 'scripts' / 'manage_users.py'
 
-spec = importlib.util.spec_from_file_location('manage_users_cli', SCRIPT_PATH)
-manage_users_cli = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(manage_users_cli)
+
+
+def load_script(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+manage_users_cli = load_script('manage_users_cli', SCRIPT_PATH)
+agreement_report = load_script(
+    'agreement_report', SCRIPT_PATH.with_name('agreement_report.py'))
 
 
 def write_dataset(dataset_path):
@@ -236,6 +245,45 @@ class TestManageUsers(unittest.TestCase):
             {'name': 'topic_b', 'has_embeddings': True},
             {'name': 'topic_c', 'has_embeddings': False}])
 
+    def test_mapping_is_written_without_passwords(self):
+        self.attributions_filepath.write_bytes(
+            b'[admin] # admin profile\r\npassword = "hash"\r\n')
+        self.add_annotator('maria', ['topic_a', 'topic_b'])
+        self.add_annotator('joao', ['topic_a'])
+        attributions = self.attributions()
+        attributions.add_user('ana', 'adjudicator-password', admin=True)
+        attributions.assign_adjudicator('ana', 'topic_a', ['maria', 'joao'])
+        attributions.save()
+
+        mapping_filepath = self.dataset_path / 'annotations/attributions.json'
+        text = mapping_filepath.read_text(encoding='utf-8')
+        for secret in ('password', 'role', '$2b$', 'hash'):
+            self.assertNotIn(secret, text)
+        mapping = json.loads(text)
+        # accounts without topics are left out
+        self.assertEqual(sorted(mapping), ['ana', 'joao', 'maria'])
+        self.assertEqual(mapping['maria']['topic_a'], {
+            'profile': 'annotator',
+            'annotation_files': {
+                'source': 'keyphrases/collected/topic_a.tsv',
+                'target': 'annotations/maria/topic_a.kpc'},
+            'annotation_status': 'assigned',
+            'annotation_task': 'keyphrase_clustering'})
+        self.assertEqual(
+            mapping['ana']['topic_a']['annotation_files']['sources'],
+            ['annotations/maria/topic_a.kpc', 'annotations/joao/topic_a.kpc'])
+
+        # the agreement report pairs the annotators, not the adjudicator
+        with mock.patch.dict(config, {'dataset_path': str(self.dataset_path)}):
+            files = agreement_report.get_annotation_files(mapping_filepath)
+        self.assertEqual(files, {
+            'topic_a': {
+                'joao': f'{self.dataset_path}/annotations/joao/topic_a.kpc',
+                'maria': f'{self.dataset_path}/annotations/maria/topic_a.kpc'},
+            'topic_b': {
+                'maria': f'{self.dataset_path}/annotations/maria/topic_b.kpc'},
+        })
+
     def run_cli(self, *argv):
         output = io.StringIO()
         paths = {'dataset_path': str(self.dataset_path),
@@ -262,6 +310,13 @@ class TestManageUsers(unittest.TestCase):
         status, output = self.run_cli('assign', 'maria', 'topic_c')
         self.assertEqual(status, 1)
         self.assertIn('não tem embeddings', output)
+
+        mapping_filepath = self.dataset_path / 'annotations/attributions.json'
+        os.remove(mapping_filepath)
+        status, output = self.run_cli('export')
+        self.assertEqual(status, 0)
+        with open(mapping_filepath, encoding='utf-8') as f:
+            self.assertEqual(list(json.load(f)['maria']), ['topic_a'])
 
 
 if __name__ == '__main__':

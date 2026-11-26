@@ -149,6 +149,20 @@ docker compose exec backend python scripts/manage_users.py password maria
 docker compose exec backend python scripts/manage_users.py list
 ```
 
+### Mapeamento de quem anota o quê
+
+Toda mudança no cadastro, pela tela ou pelo terminal, regrava
+`data/annotations/attributions.json`: quem anota ou adjudica cada tópico e
+em quais arquivos, sem senhas nem papéis. Ele fica junto das anotações, entra
+no backup com elas e deve ir para o repositório junto com elas, porque o
+`scripts/agreement_report.py` lê esse arquivo para calcular a concordância.
+Para gravá-lo sem mudar nada no cadastro (por exemplo, logo depois de
+atualizar para esta versão):
+
+```bash
+docker compose exec backend python scripts/manage_users.py export
+```
+
 Tópicos com embeddings (os únicos que abrem a tela de agrupamento):
 `cloning`, `death_penalty`, `gun_control`, `marijuana_legalization`,
 `minimum_wage` e `school_uniforms`. O script recusa `abortion` e

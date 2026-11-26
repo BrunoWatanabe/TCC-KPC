@@ -119,6 +119,7 @@ kpc-backend/
 │   ├── attributions.toml        # 👤 Atribuições de usuários (IGNORADO pelo git)
 │   ├── attributions.template.toml # Template para attributions.toml
 │   ├── annotations/             # Anotações por usuário (.json e .kpc)
+│   │   ├── attributions.json    # Quem anota/adjudica cada tópico, sem senhas (versionado)
 │   │   ├── akira/
 │   │   ├── alexandre/
 │   │   ├── daired/

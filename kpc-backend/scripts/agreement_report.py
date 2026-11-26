@@ -4,23 +4,28 @@ Inter-annotator agreement report (Table 3 of the keyphrase curation article)
 For each topic and each pair of annotators, computes the agreement of
 Keyphrase Clustering (ARI, AMI, NMI, FMS), Cluster Filtering (Krippendorff's
 alpha) and Keyphrase Selection (Fleiss' kappa) and writes a CSV file.
-Annotators and their files come from the attributions file (profile
-"annotator"). CF and KS are computed over aligned clusters.
+Annotators and their files come from the mapping versioned with the
+annotations (dataset/annotations/attributions.json, profile "annotator"), so
+the report can be reproduced without the user database. CF and KS are
+computed over aligned clusters.
 
 Usage (from kpc-backend, with src in PYTHONPATH):
     python scripts/agreement_report.py
     python scripts/agreement_report.py --topics death_penalty \
         --annotators akira victor --out agreement.csv
     python scripts/agreement_report.py --excel   # ';' and decimal comma
+    python scripts/agreement_report.py --mapping other/attributions.json
 '''
 import argparse
 import csv
+import json
 import sys
 from itertools import combinations
+from pathlib import Path
 
 from keyphrase_curation import config
 from keyphrase_curation.model.annotation import KeyphraseCurationFile
-from keyphrase_curation.model.user_attribution import UserAttribution
+from keyphrase_curation.model.user_admin import MAPPING_RELATIVE_PATH
 from keyphrase_curation.util.agreement import \
     cf_agreement, kc_agreement, ks_agreement
 
@@ -32,15 +37,16 @@ FIELDS = [
 ]
 
 
-def get_annotation_files(topics=None, annotators=None):
-    '''{topic: {annotator: annotation filepath}} from the attributions file'''
-    attributions = UserAttribution(
-        config['attributions_filepath']).attributions
+def get_annotation_files(mapping_filepath, topics=None, annotators=None):
+    '''{topic: {annotator: annotation filepath}} from the mapping
+    ({user: {topic: attribution}}, written by scripts/manage_users.py)'''
+    with open(mapping_filepath, encoding='utf-8') as f:
+        mapping = json.load(f)
     files = {}
-    for user, user_data in attributions.items():
+    for user, user_topics in mapping.items():
         if annotators and user not in annotators:
             continue
-        for topic, attribution in user_data.get('attributions', {}).items():
+        for topic, attribution in user_topics.items():
             if topics and topic not in topics:
                 continue
             if attribution.get('profile') != 'annotator':
@@ -100,10 +106,19 @@ def main():
                         help='output CSV file')
     parser.add_argument('--excel', action='store_true',
                         help="use ';' as separator and decimal comma")
+    parser.add_argument(
+        '--mapping',
+        default=str(Path(config['dataset_path']) / MAPPING_RELATIVE_PATH),
+        help='who annotates each topic (default: %(default)s)')
     args = parser.parse_args()
 
+    if not Path(args.mapping).exists():
+        print(f'{args.mapping} not found: write it with '
+              'python scripts/manage_users.py export', file=sys.stderr)
+        sys.exit(1)
+
     rows = []
-    files = get_annotation_files(args.topics, args.annotators)
+    files = get_annotation_files(args.mapping, args.topics, args.annotators)
     for topic in sorted(files):
         data = {}
         for annotator, filepath in sorted(files[topic].items()):

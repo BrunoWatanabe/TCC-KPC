@@ -1,16 +1,16 @@
-import tomli
+from keyphrase_curation.model.database import read_attributions
 from keyphrase_curation.util.security import verify_password
 
 
 class UserAttribution():
     '''
-    Attributions of users to annotate keyphrases
+    Attributions of users to annotate keyphrases, read from the user
+    database (model/database.py) in the format of the old attributions.toml
     '''
 
-    def __init__(self, attributions_file: str):
-        self.attributions_file = attributions_file
-        with open(attributions_file, 'rb') as f:
-            self.attributions = tomli.load(f)
+    def __init__(self, database_file: str):
+        self.database_file = database_file
+        self.attributions = read_attributions(database_file)
 
     def get_topics(self, user: str = None):
         topics_set = set()

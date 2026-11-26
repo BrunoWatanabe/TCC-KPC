@@ -7,8 +7,7 @@ class UserAttributionController:
     '''
 
     def __init__(self):
-        attributions_file = config['attributions_filepath']
-        self.model = UserAttribution(attributions_file)
+        self.model = UserAttribution(config['database_filepath'])
 
     def get_topics(self, user: str = None):
         return self.model.get_topics(user)

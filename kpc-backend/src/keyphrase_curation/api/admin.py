@@ -1,7 +1,7 @@
 '''
 Administração do cadastro: usuários, tópicos de anotadores e duplas de
-adjudicação. Só para usuários com role = "admin" no attributions.toml; as
-regras ficam em model/user_admin.py, as mesmas do scripts/manage_users.py.
+adjudicação. Só para administradores do cadastro (dataset/kpc.db); as regras
+ficam em model/user_admin.py, as mesmas do scripts/manage_users.py.
 '''
 import threading
 from typing import List, Optional
@@ -18,7 +18,8 @@ from keyphrase_curation.util.security import get_current_user
 
 router = APIRouter()
 
-# each change reads, edits and rewrites attributions.toml: one at a time
+# one change at a time in this process (the lock of the database also
+# orders them with scripts/manage_users.py)
 _changes_lock = threading.Lock()
 
 
@@ -51,18 +52,20 @@ def require_admin(user: str = Depends(get_current_user)):
 
 
 def load_attributions():
-    return Attributions(config['dataset_path'],
-                        config['attributions_filepath'],
-                        config['cluster_ids_length'])
+    try:
+        return Attributions(config['dataset_path'],
+                            config['database_filepath'],
+                            config['cluster_ids_length'])
+    except ManageUsersError as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 def apply_change(change):
     '''Runs change(attributions), which returns the annotation targets to
     create; then creates the blank files and saves the attributions. An
     invalid change answers 400 and changes nothing.'''
-    with _changes_lock:
+    with _changes_lock, load_attributions() as attributions:
         try:
-            attributions = load_attributions()
             targets = change(attributions)
         except ManageUsersError as e:
             raise HTTPException(status_code=400, detail=str(e))
@@ -81,18 +84,14 @@ def password_or_generated(password):
 
 @router.get("/users")
 def list_users(admin: str = Depends(require_admin)):
-    try:
-        return {"users": load_attributions().summary()}
-    except ManageUsersError as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    with load_attributions() as attributions:
+        return {"users": attributions.summary()}
 
 
 @router.get("/topics")
 def list_topics(admin: str = Depends(require_admin)):
-    try:
-        return {"topics": load_attributions().topics()}
-    except ManageUsersError as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    with load_attributions() as attributions:
+        return {"topics": attributions.topics()}
 
 
 @router.post("/users")

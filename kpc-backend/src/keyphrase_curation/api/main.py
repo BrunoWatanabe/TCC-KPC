@@ -11,8 +11,13 @@ from fastapi import Security
 from keyphrase_curation import as_bool, config
 from keyphrase_curation.api import \
     admin, annotation_file, user, keyphrase, topic, cluster
+from keyphrase_curation.model.database import ensure_database
 from keyphrase_curation.util.security \
     import get_current_user
+
+# the user database is created (importing attributions.toml, when there is
+# one) before the first request; an invalid file stops the startup here
+ensure_database(config['database_filepath'], config['attributions_filepath'])
 
 api_docs_enabled = config['api_docs_enabled']
 

@@ -11,7 +11,6 @@ sys.path.append(str(root_path))
 
 _REQUIRED_KEYS = [
     "DATASET_RELATIVE_PATH",
-    "ATTRIBUTIONS_FILENAME",
     "CLUSTER_IDS_LENGTH",
     "CURATED_KEYPHRASES_LENGTH",
     "SECRET_KEY",
@@ -20,6 +19,8 @@ _REQUIRED_KEYS = [
 # Keys that environment variables can set, overriding the .env file
 # (the Docker deployment has no .env file)
 _ENV_KEYS = _REQUIRED_KEYS + [
+    "DATABASE_FILENAME",
+    "ATTRIBUTIONS_FILENAME",
     "OPENAI_API_TOKEN",
     "OPENAI_API_TEMPERATURE",
     "OPENAI_API_MODEL",
@@ -60,8 +61,13 @@ def init_config():
     config['dataset_path'] = dataset_path
     config['tests_path'] = f"{root_path}/tests"
     config['fixtures_path'] = f"{config['tests_path']}/fixtures"
-    attributions_filepath = f"{dataset_path}/{config['ATTRIBUTIONS_FILENAME']}"
-    config['attributions_filepath'] = attributions_filepath
+    # user database; created on the first run, importing the old
+    # attributions file when it exists (model/database.py)
+    config['database_filepath'] = \
+        f"{dataset_path}/{config.get('DATABASE_FILENAME') or 'kpc.db'}"
+    attributions_filename = \
+        config.get('ATTRIBUTIONS_FILENAME') or 'attributions.toml'
+    config['attributions_filepath'] = f"{dataset_path}/{attributions_filename}"
     config['cluster_ids_length'] = int(config['CLUSTER_IDS_LENGTH'])
     config['curated_keyphrases_length'] = \
         int(config['CURATED_KEYPHRASES_LENGTH'])

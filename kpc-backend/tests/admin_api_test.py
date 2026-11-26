@@ -11,6 +11,8 @@ from fastapi.testclient import TestClient
 from keyphrase_curation import config
 from keyphrase_curation.api import admin as admin_api
 from keyphrase_curation.api import user as user_api
+from keyphrase_curation.model.database import \
+    ensure_database, read_attributions
 from keyphrase_curation.model.user_admin import Attributions
 from keyphrase_curation.model.user_attribution import UserAttribution
 from keyphrase_curation.util.security import create_access_token
@@ -30,30 +32,29 @@ def token(user):
 class TestAdminApi(unittest.TestCase):
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.dataset_path = Path(self.tmp.name)
-        self.attributions_filepath = self.dataset_path / 'attributions.toml'
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dataset_path = Path(tmp.name)
+        self.database_filepath = self.dataset_path / 'kpc.db'
         write_dataset(self.dataset_path)
-        attributions = Attributions(self.dataset_path,
-                                    self.attributions_filepath,
-                                    CLUSTER_IDS_LENGTH)
-        attributions.add_user('chefe', 'chefe-password', admin=True)
-        attributions.add_user('maria', 'maria-password')
-        attributions.create_blank_file(attributions.assign('maria', 'topic_a'))
-        attributions.save()
-        self.config = mock.patch.dict(config, {
+        ensure_database(self.database_filepath)
+        with Attributions(self.dataset_path, self.database_filepath,
+                          CLUSTER_IDS_LENGTH) as attributions:
+            attributions.add_user('chefe', 'chefe-password', admin=True)
+            attributions.add_user('maria', 'maria-password')
+            attributions.create_blank_file(
+                attributions.assign('maria', 'topic_a'))
+            attributions.save()
+        config_patch = mock.patch.dict(config, {
             'dataset_path': str(self.dataset_path),
-            'attributions_filepath': str(self.attributions_filepath),
+            'database_filepath': str(self.database_filepath),
             'cluster_ids_length': CLUSTER_IDS_LENGTH})
-        self.config.start()
+        config_patch.start()
+        self.addCleanup(config_patch.stop)
         self.client = TestClient(app)
 
-    def tearDown(self):
-        self.config.stop()
-        self.tmp.cleanup()
-
     def model(self):
-        return UserAttribution(str(self.attributions_filepath))
+        return UserAttribution(str(self.database_filepath))
 
     def test_only_admins(self):
         self.assertEqual(self.client.get('/admin/users').status_code, 401)
@@ -145,7 +146,7 @@ class TestAdminApi(unittest.TestCase):
 
     def test_invalid_changes_answer_400_and_change_nothing(self):
         headers = token('chefe')
-        before = self.attributions_filepath.read_bytes()
+        before = read_attributions(self.database_filepath)
         mapping_filepath = self.dataset_path / 'annotations/attributions.json'
         mapping_before = mapping_filepath.read_bytes()
         invalid = [
@@ -167,7 +168,7 @@ class TestAdminApi(unittest.TestCase):
             response = self.client.post(path, headers=headers, json=body)
             self.assertEqual(response.status_code, 400, (path, body))
             self.assertTrue(response.json()['detail'])
-        self.assertEqual(self.attributions_filepath.read_bytes(), before)
+        self.assertEqual(read_attributions(self.database_filepath), before)
         self.assertEqual(mapping_filepath.read_bytes(), mapping_before)
         self.assertFalse((self.dataset_path / 'annotations/pedro').exists())
 

@@ -6,7 +6,7 @@ Esta pasta sobe o KPC num servidor Linux com Docker. São três serviços:
 |-----------|-----------|
 | `web`     | Caddy: serve o frontend compilado, repassa `/api/*` ao backend e obtém o certificado HTTPS sozinho |
 | `backend` | API FastAPI; não tem porta aberta, só o `web` fala com ele |
-| `backup`  | a cada 6 horas, compacta `annotations/` e `attributions.toml` em `backups/` e guarda 30 dias |
+| `backup`  | a cada 6 horas, compacta `annotations/` e o cadastro (`kpc.db`) em `backups/` e guarda 30 dias |
 
 ```
 navegador ──► web (portas 80/443) ──► /api/*  ──► backend:3132 ──► data/
@@ -51,8 +51,8 @@ contêineres não apaga anotações.
 
    O cadastro e as anotações começam vazios. Para levar as anotações já
    existentes no repositório, copie também `../kpc-backend/dataset/annotations`
-   para `data/`. Não copie o `attributions.toml` de uma máquina de
-   desenvolvimento: ele tem contas de teste.
+   para `data/`. Não copie o `kpc.db` nem o `attributions.toml` de uma
+   máquina de desenvolvimento: eles têm contas de teste.
 
 3. Suba os serviços. A primeira vez demora, porque o PyTorch é baixado:
 
@@ -108,8 +108,16 @@ grupo controla o Docker, o que equivale a ter acesso de administrador.
 
 ## Usuários e atribuições
 
-O cadastro fica no `attributions.toml`, e cada tópico atribuído ganha um
-arquivo de anotação em branco. As mudanças valem na hora, sem reiniciar nada.
+O cadastro (usuários, senhas, papéis e atribuições) fica no banco SQLite
+`data/kpc.db`, criado quando o backend sobe pela primeira vez. Cada tópico
+atribuído ganha um arquivo de anotação em branco. As mudanças valem na hora,
+sem reiniciar nada.
+
+Instalações que ainda têm o cadastro no formato antigo, `attributions.toml`,
+são migradas sozinhas: se o `kpc.db` não existe, o backend importa o
+`attributions.toml` ao subir e avisa no log. O arquivo TOML fica como estava
+e deixa de ser lido; mudanças nele não têm efeito. Se o arquivo tiver algo
+que o banco não sabe guardar, o backend não sobe e o log diz o que corrigir.
 
 ### Pela tela de administração
 
@@ -178,7 +186,14 @@ docker compose run --rm backup once
 docker compose up -d --build
 ```
 
-Backup manual: `docker compose run --rm backup once`.
+Na atualização que traz o cadastro em SQLite, confira depois:
+`docker compose logs backend | grep importado` deve mostrar a importação, e
+`docker compose exec backend python scripts/manage_users.py list`, os
+mesmos usuários de antes.
+
+Backup manual: `docker compose run --rm backup once`. O banco é copiado com
+a API de backup do SQLite, que dá uma cópia consistente mesmo com o backend
+gravando.
 
 Restaurar um backup (o estado atual é copiado antes, por segurança):
 
@@ -188,6 +203,10 @@ docker compose run --rm backup once
 tar -xzf backups/kpc-AAAAMMDDTHHMMSSZ.tar.gz -C data
 docker compose start backend
 ```
+
+Um backup de antes da migração não tem `kpc.db`, só o `attributions.toml`.
+Para voltar a ele, apague também o `data/kpc.db` antes do `start`: o backend
+importa o `attributions.toml` restaurado.
 
 Os backups ficam no mesmo disco do servidor. Copie a pasta `backups/` para
 outra máquina ou para o armazenamento da instituição com regularidade

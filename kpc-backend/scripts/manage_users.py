@@ -1,11 +1,14 @@
 '''
-Cadastro de usuários e atribuições (dataset/attributions.toml), pelo terminal
+Cadastro de usuários e atribuições (dataset/kpc.db), pelo terminal
 
 Faz o mesmo que a tela de administração do site (keyphrase_curation/model/
 user_admin.py tem as regras). É o caminho para criar o primeiro
 administrador, que depois cadastra os demais pela tela. As senhas são
 gravadas como hash bcrypt e nunca são exibidas; a exceção é a senha gerada
 com --generate, mostrada uma única vez.
+
+Se o banco ainda não existe, ele é criado; havendo um dataset/
+attributions.toml (o formato antigo do cadastro), o conteúdo é importado.
 
 Uso (de kpc-backend, com src no PYTHONPATH):
     python scripts/manage_users.py add maria --topics death_penalty gun_control
@@ -31,6 +34,7 @@ import getpass
 import sys
 
 from keyphrase_curation import config
+from keyphrase_curation.model.database import DatabaseError, ensure_database
 from keyphrase_curation.model.user_admin import (  # noqa: F401
     Attributions, ManageUsersError, MIN_PASSWORD_LENGTH, blank_annotation,
     check_password, generate_password)
@@ -126,39 +130,45 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
-        attributions = Attributions(
-            config['dataset_path'], config['attributions_filepath'],
-            config['cluster_ids_length'])
-        if args.command == 'list':
-            list_attributions(attributions)
-            return 0
-        if args.command == 'export':
-            print(f'{attributions.export_mapping()} atualizado.')
-            return 0
-
-        generated_password = None
-        targets = []
-        if args.command == 'add':
-            attributions.check_new_user(args.user)
-            password_value, generated = read_password(args.generate)
-            attributions.add_user(args.user, password_value, args.admin)
-            targets = assign_topics(attributions, args.user, args.topics)
-            generated_password = password_value if generated else None
-        elif args.command == 'admin':
-            attributions.set_admin(args.user, not args.revoke)
-        elif args.command == 'assign':
-            targets = assign_topics(attributions, args.user, args.topics)
-        elif args.command == 'adjudicator':
-            targets = [attributions.assign_adjudicator(
-                args.user, args.topic, args.annotators)]
-        elif args.command == 'password':
-            attributions.check_user(args.user)
-            password_value, generated = read_password(args.generate)
-            attributions.set_password(args.user, password_value)
-            generated_password = password_value if generated else None
-    except ManageUsersError as e:
+        ensure_database(
+            config['database_filepath'], config['attributions_filepath'])
+        with Attributions(
+                config['dataset_path'], config['database_filepath'],
+                config['cluster_ids_length']) as attributions:
+            return run(attributions, args)
+    except (ManageUsersError, DatabaseError) as e:
         print(f'Erro: {e}. Nada foi alterado.', file=sys.stderr)
         return 1
+
+
+def run(attributions, args):
+    if args.command == 'list':
+        list_attributions(attributions)
+        return 0
+    if args.command == 'export':
+        print(f'{attributions.export_mapping()} atualizado.')
+        return 0
+
+    generated_password = None
+    targets = []
+    if args.command == 'add':
+        attributions.check_new_user(args.user)
+        password_value, generated = read_password(args.generate)
+        attributions.add_user(args.user, password_value, args.admin)
+        targets = assign_topics(attributions, args.user, args.topics)
+        generated_password = password_value if generated else None
+    elif args.command == 'admin':
+        attributions.set_admin(args.user, not args.revoke)
+    elif args.command == 'assign':
+        targets = assign_topics(attributions, args.user, args.topics)
+    elif args.command == 'adjudicator':
+        targets = [attributions.assign_adjudicator(
+            args.user, args.topic, args.annotators)]
+    elif args.command == 'password':
+        attributions.check_user(args.user)
+        password_value, generated = read_password(args.generate)
+        attributions.set_password(args.user, password_value)
+        generated_password = password_value if generated else None
 
     # blank files first: a failure here leaves the attributions untouched
     report_files(attributions, targets)

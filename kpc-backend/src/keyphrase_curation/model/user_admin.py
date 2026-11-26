@@ -1,5 +1,6 @@
 '''
-Cadastro de usuários e atribuições (dataset/attributions.toml)
+Mudanças no cadastro de usuários e atribuições (dataset/kpc.db,
+model/database.py)
 
 Usado pela tela de administração (api/admin.py) e pelo terminal
 (scripts/manage_users.py). Cria usuários, atribui tópicos e cria os arquivos
@@ -7,10 +8,9 @@ de anotação em branco (dataset/annotations/<usuário>/<tópico>.json) a partir
 das keyphrases coletadas (dataset/keyphrases/collected/<tópico>.tsv). As
 senhas são gravadas como hash bcrypt.
 
-O arquivo de atribuições só recebe tabelas novas no final, ou a troca de
-linhas da tabela de um usuário (senha e papel), então o conteúdo existente é
-mantido como está. Arquivos de anotação que já existem nunca são
-sobrescritos.
+As mudanças de um Attributions ficam numa transação, gravada só por save():
+ou tudo entra no banco, ou nada. Arquivos de anotação que já existem nunca
+são sobrescritos.
 
 A cada mudança, o mapeamento de quem anota ou adjudica cada tópico, sem
 senhas nem papéis, é regravado em dataset/annotations/attributions.json. Ele
@@ -24,12 +24,12 @@ import logging
 import os
 import re
 import secrets
+import sqlite3
 from pathlib import Path
 
-import tomli
-
-from keyphrase_curation.util.security import \
-    get_password_hash, verify_password
+from keyphrase_curation.model import database
+from keyphrase_curation.model.database import ADMIN_ROLE, DatabaseError
+from keyphrase_curation.util.security import get_password_hash
 
 # passlib 1.7.4 warns (with a traceback) that it cannot read the version
 # of bcrypt 4; hashing works
@@ -37,10 +37,6 @@ logging.getLogger('passlib').setLevel(logging.ERROR)
 
 USERNAME_PATTERN = re.compile(r'^[a-z0-9][a-z0-9_-]{2,31}$')
 TOPIC_PATTERN = re.compile(r'^[a-z0-9_]+$')
-TABLE_HEADER_PATTERN = re.compile(r'^\s*\[\s*([^\]\s]+)\s*\]')
-PASSWORD_LINE_PATTERN = re.compile(r'^\s*password\s*=')
-ROLE_LINE_PATTERN = re.compile(r'^\s*role\s*=')
-ADMIN_ROLE = 'admin'
 MIN_PASSWORD_LENGTH = 8
 # relative to the dataset, next to the annotation files it describes
 MAPPING_RELATIVE_PATH = Path('annotations') / 'attributions.json'
@@ -89,27 +85,39 @@ def blank_annotation(collected_filepath, cluster_ids_length):
 
 
 class Attributions:
-    '''The attributions file and the annotation files of the dataset'''
+    '''The user database and the annotation files of the dataset; use it in
+    a with block, which closes it and drops the changes not saved'''
 
-    def __init__(self, dataset_path, attributions_filepath,
+    def __init__(self, dataset_path, database_filepath,
                  cluster_ids_length):
         self.dataset_path = Path(dataset_path)
-        self.filepath = Path(attributions_filepath)
+        self.filepath = Path(database_filepath)
         self.cluster_ids_length = cluster_ids_length
-        self.text = ''
-        if self.filepath.exists():
-            # newline='' keeps the line endings of the file
-            with open(self.filepath, encoding='utf-8', newline='') as f:
-                self.text = f.read()
-        self.newline = '\r\n' if '\r\n' in self.text else '\n'
-        self.data = self._parse(self.text)
-
-    @staticmethod
-    def _parse(text):
         try:
-            return tomli.loads(text)
-        except tomli.TOMLDecodeError as e:
-            raise ManageUsersError(f'arquivo de atribuições inválido: {e}')
+            self.connection = database.connect(self.filepath)
+        except DatabaseError as e:
+            raise ManageUsersError(str(e))
+        try:
+            self.connection.execute('BEGIN')
+            self.data = database.load_attributions(self.connection)
+            self.connection.execute('COMMIT')
+        except BaseException:
+            self.close()
+            raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        self.close()
+
+    def close(self):
+        if self.connection is None:
+            return
+        if self.connection.in_transaction:
+            self.connection.execute('ROLLBACK')
+        self.connection.close()
+        self.connection = None
 
     # queries
 
@@ -214,63 +222,62 @@ class Attributions:
 
     # changes
 
-    def _append(self, block):
-        text = self.text
-        if text and not text.endswith('\n'):
-            text += self.newline
-        if text:
-            text += self.newline
-        text += block.replace('\n', self.newline)
-        self.data = self._parse(text)
-        self.text = text
+    def _begin(self):
+        '''Starts the transaction of the changes, taking the write lock of
+        the database, and reloads the data: the checks see what other
+        processes saved'''
+        if not self.connection.in_transaction:
+            self.connection.execute('BEGIN IMMEDIATE')
+            self.data = database.load_attributions(self.connection)
 
-    def _user_table(self, user):
-        '''(lines of the file, index of the first and of the line after the
-        last line of the [user] table)'''
-        lines = self.text.splitlines(keepends=True)
-        start = end = None
-        for i, line in enumerate(lines):
-            header = TABLE_HEADER_PATTERN.match(line)
-            if not header:
-                continue
-            if start is not None:
-                end = i
-                break
-            if header.group(1) == user:
-                start = i
-        if start is None:
-            raise ManageUsersError(
-                f'tabela de {user} não encontrada no arquivo')
-        return lines, start, len(lines) if end is None else end
+    def _write(self, *statements):
+        '''Runs the (sql, parameters) statements of one change: all of them
+        or, if the database refuses one, none'''
+        self.connection.execute('SAVEPOINT change')
+        try:
+            for sql, parameters in statements:
+                self.connection.execute(sql, parameters)
+        except BaseException as e:
+            self.connection.execute('ROLLBACK TO change')
+            self.connection.execute('RELEASE change')
+            if isinstance(e, sqlite3.IntegrityError):
+                raise ManageUsersError(
+                    f'mudança recusada pelo banco: {e}') from e
+            raise
+        self.connection.execute('RELEASE change')
+        self.data = database.load_attributions(self.connection)
+
+    def _insert_attribution(self, user, topic, profile, target, sources):
+        self._write(
+            ('INSERT INTO attributions (username, topic, profile, target) '
+             'VALUES (?, ?, ?, ?)', (user, topic, profile, target)),
+            *[('INSERT INTO attribution_sources '
+               '(username, topic, position, source) VALUES (?, ?, ?, ?)',
+               (user, topic, position, source))
+              for position, source in enumerate(sources, 1)])
 
     def add_user(self, user, password, admin=False):
+        self._begin()
         self.check_new_user(user)
-        role = f'role = "{ADMIN_ROLE}"\n' if admin else ''
-        self._append(
-            f'[{user}]\n'
-            f'password = "{get_password_hash(password)}"\n'
-            f'{role}'
-            f'\n'
-            f'[{user}.attributions]\n')
+        self._write(
+            ('INSERT INTO users (username, password_hash, is_admin) '
+             'VALUES (?, ?, ?)',
+             (user, get_password_hash(password), int(admin))))
 
     def assign(self, user, topic):
         '''Attributes the topic to the user, as annotator'''
+        self._begin()
         self.check_user(user)
         self.check_topic(user, topic)
         target = f'annotations/{user}/{topic}.kpc'
         source = f'keyphrases/collected/{topic}.tsv'
-        self._append(
-            f'[{user}.attributions.{topic}]\n'
-            f'profile = "annotator"\n'
-            f'annotation_files.source = "{source}"\n'
-            f'annotation_files.target = "{target}"\n'
-            f'annotation_status = "assigned"\n'
-            f'annotation_task = "keyphrase_clustering"\n')
+        self._insert_attribution(user, topic, 'annotator', target, [source])
         return target
 
     def assign_adjudicator(self, user, topic, annotators):
         '''Attributes the topic to the user, as adjudicator of the two
         annotators'''
+        self._begin()
         self.check_user(user)
         self.check_topic(user, topic)
         if len(annotators) != 2 or len(set(annotators)) != 2 \
@@ -285,52 +292,23 @@ class Attributions:
                     f'{annotator} não é anotador do tópico {topic}')
             sources.append(attribution['annotation_files']['target'])
         target = f'annotations/{user}/{topic}.kpc'
-        sources_list = ', '.join(f'"{source}"' for source in sources)
-        self._append(
-            f'[{user}.attributions.{topic}]\n'
-            f'profile = "adjudicator"\n'
-            f'annotation_files.sources = [{sources_list}]\n'
-            f'annotation_files.target = "{target}"\n'
-            f'annotation_status = "assigned"\n'
-            f'annotation_task = "keyphrase_clustering"\n')
+        self._insert_attribution(user, topic, 'adjudicator', target, sources)
         return target
 
     def set_password(self, user, password):
-        '''Replaces the password line in the table of the user'''
+        self._begin()
         self.check_user(user)
-        lines, start, end = self._user_table(user)
-        replaced = 0
-        for i in range(start + 1, end):
-            if PASSWORD_LINE_PATTERN.match(lines[i]):
-                ending = lines[i][len(lines[i].rstrip('\r\n')):] \
-                    or self.newline
-                lines[i] = \
-                    f'password = "{get_password_hash(password)}"{ending}'
-                replaced += 1
-        if replaced != 1:
-            raise ManageUsersError(
-                f'linha de senha de {user} não encontrada no arquivo')
-        text = ''.join(lines)
-        data = self._parse(text)
-        if not verify_password(password, data[user]['password']):
-            raise ManageUsersError('a troca de senha falhou')
-        self.text, self.data = text, data
+        self._write(
+            ('UPDATE users SET password_hash = ? WHERE username = ?',
+             (get_password_hash(password), user)))
 
     def set_admin(self, user, admin=True):
         '''Gives (or takes away) the admin role of the user'''
+        self._begin()
         self.check_user(user)
-        lines, start, end = self._user_table(user)
-        table = [line for line in lines[start + 1:end]
-                 if not ROLE_LINE_PATTERN.match(line)]
-        if admin:
-            # right after the header: keys of a table come before its
-            # sub-tables
-            table.insert(0, f'role = "{ADMIN_ROLE}"{self.newline}')
-        text = ''.join(lines[:start + 1] + table + lines[end:])
-        data = self._parse(text)
-        if (data[user].get('role') == ADMIN_ROLE) != admin:
-            raise ManageUsersError('a troca de papel falhou')
-        self.text, self.data = text, data
+        self._write(
+            ('UPDATE users SET is_admin = ? WHERE username = ?',
+             (int(admin), user)))
 
     def create_blank_file(self, target):
         '''Creates the blank annotation file of the target, if it does not
@@ -360,10 +338,8 @@ class Attributions:
         return filepath
 
     def save(self):
-        self.filepath.parent.mkdir(parents=True, exist_ok=True)
-        tmp_filepath = self.filepath.with_name(self.filepath.name + '.tmp')
-        with open(tmp_filepath, 'w', encoding='utf-8', newline='') as f:
-            f.write(self.text)
-        # the backend reads the file on every request: swap it in one step
-        os.replace(tmp_filepath, self.filepath)
+        '''Saves the changes; the mapping is written first, so a failure
+        there keeps the database as it was'''
         self.export_mapping()
+        if self.connection.in_transaction:
+            self.connection.execute('COMMIT')

@@ -270,14 +270,19 @@ class KeyphraseClustering(KeyphraseEmbeddings):
     def remove_from_cluster(
         self, keyphrase: Keyphrase,
             cluster: Cluster) -> Cluster:
-        '''Remove a keyphrase from a cluster, return the old cluster
+        '''Remove a keyphrase from a cluster (back to 0, not clustered),
+        return the old cluster
         '''
         assert not cluster.is_empty(), \
             'Cluster is empty.'
         assert keyphrase.id in cluster.get_keyphrase_ids(), \
             'Keyphrase is not in the cluster.'
-        self.clustering[keyphrase.id-1] = None
-        self.pairwise_similarity.restore_element_similarity(keyphrase.id-1)
+        self.clustering[keyphrase.id-1] = 0
+        # only a keyphrase moved in this same object had its similarity
+        # reset; one loaded already clustered from the file did not
+        if keyphrase.id-1 in self.pairwise_similarity.reset_elements:
+            self.pairwise_similarity.restore_element_similarity(
+                keyphrase.id-1)
         return cluster
 
     def get_keyphrase_similarity_with_clusters(self, keyphrase: Keyphrase):

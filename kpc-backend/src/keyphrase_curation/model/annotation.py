@@ -89,8 +89,10 @@ class KeyphraseCurationFile:
                     if old_cluster != 0:
                         data['clusters'][str(old_cluster)]['keyphrases'].\
                             remove(kw_id)
-                    data['clusters'][cluster_id]['keyphrases'].\
-                        append(kw_id)
+                    # cluster 0 = not clustered: the keyphrase is in no list
+                    if cluster_id != '0':
+                        data['clusters'][cluster_id]['keyphrases'].\
+                            append(kw_id)
             elif annotation_task == AnnotationTask.CLUSTER_SELECTION:
                 for cluster_id in annotations:
                     data['clusters'][str(cluster_id)]['selected'] = \
@@ -209,9 +211,17 @@ class ClusterAnnotation(KeyphraseClustering):
             annotation_task=AnnotationTask.KEYPHRASE_CLUSTERING)
 
     def move_to_cluster(self, kw_id, cluster_id):
+        '''Moves the keyphrase to the cluster; cluster 0 takes it out of
+        its cluster (not clustered)'''
         keyphrase = self.get_keyphrase_by_id(kw_id)
-        cluster = self.get_cluster_by_id(cluster_id)
-        super().move_to_cluster(keyphrase, cluster)
+        if cluster_id == 0:
+            old_cluster_id = self.clustering[kw_id-1]
+            assert old_cluster_id != 0, 'Keyphrase is not in a cluster.'
+            self.remove_from_cluster(
+                keyphrase, self.get_cluster_by_id(old_cluster_id))
+        else:
+            cluster = self.get_cluster_by_id(cluster_id)
+            super().move_to_cluster(keyphrase, cluster)
         self.add_annotation_not_saved(kw_id, cluster_id)
 
 

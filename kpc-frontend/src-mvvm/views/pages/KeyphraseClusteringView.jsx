@@ -23,6 +23,9 @@ import { KeyphraseItem, Button } from '../components/index.js';
 import { KeyphraseClustersView } from '../pages/index.js';
 import { KeyphraseSortingLabels } from '../../shared/enums/KeyphraseSorting.js';
 
+// Mesmo rótulo do backend (model/cluster.py, DISCARD_CLUSTER_LABEL)
+const DISCARD_CLUSTER_LABEL = 'Cluster de descarte';
+
 const KeyphraseClusteringView = ({
   // Estado
   keyphrases,
@@ -56,20 +59,25 @@ const KeyphraseClusteringView = ({
       );
     }
 
+    // O último cluster (numerados de 1 até a quantidade) recebe as keyphrases
+    // descartadas; só é conhecido depois que os clusters carregam
+    const loadedClusterCount = clusters ? Object.keys(clusters).length : 0;
+    const discardClusterId = loadedClusterCount > 0 ? loadedClusterCount : null;
+
     // Gerar opções de clusters (como no ReactPy: cluster_selects)
     const generateClusterOptions = (keyphraseIndex) => {
       const clusterCount = clusters ? Object.keys(clusters).length : 5;
       const options = [];
-      
+
       // Clusters numerados (1, 2, 3, ...) como no ReactPy
       for (let i = 1; i <= Math.max(clusterCount, 5); i++) {
         options.push(
           <MenuItem key={`${keyphraseIndex}-${i}`} value={`${keyphraseIndex},${i}`}>
-            {i}
+            {i === discardClusterId ? `${i} (${DISCARD_CLUSTER_LABEL})` : i}
           </MenuItem>
         );
       }
-      
+
       return options;
     };
 
@@ -120,6 +128,9 @@ const KeyphraseClusteringView = ({
                   }}
                   label="Cluster"
                   size="small"
+                  // fechado, mostra só o número (a lista aberta traz o rótulo
+                  // do cluster de descarte)
+                  renderValue={(selected) => String(selected).split(',')[1]}
                   sx={{
                     pl: 1,
                     pr: 1,

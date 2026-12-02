@@ -6,7 +6,7 @@ from keyphrase_curation.controller.user_attribution import \
     UserAttributionController
 from keyphrase_curation import config
 from keyphrase_curation.model.annotation import AnnotationTask
-from keyphrase_curation.model.cluster import ClusterSorting
+from keyphrase_curation.model.cluster import ClusterSorting, cluster_title
 from keyphrase_curation.model.keyphrase import KeyphraseSorting
 
 
@@ -72,14 +72,17 @@ class AnnotationController:
         for cluster in cluster_objects:
             descriptions = \
                 cluster.get_descriptions(KeyphraseSorting.ALPHABETICAL)
+            title = cluster_title(
+                cluster.id, self.cluster_annotation.cluster_set_size,
+                cluster.get_alias())
             if sort_by.name == ClusterSorting.NUMERICAL.name:
                 descriptions = \
                     cluster.get_descriptions(KeyphraseSorting.NUMERICAL)
-                alias = f"Cluster {cluster.get_alias()}"
+                alias = title
             elif sort_by.name == ClusterSorting.CLUSTER_COHESION.name:
                 cohesion = cluster.get_cohesion()
                 alias = \
-                    f"Cluster {cluster.get_alias()}" \
+                    f"{title}" \
                     f" - cohesion: {cohesion:.2f}"
                 total_cohesion += cohesion
             elif sort_by.name == ClusterSorting.PAIRWISE_SIMILARITY.name:
@@ -87,10 +90,10 @@ class AnnotationController:
                     clusters_meta_info[cluster.id]['similar_cluster']
                 similarity = clusters_meta_info[cluster.id]['similarity']
                 if similarity == 0:
-                    alias = f"Cluster {cluster.get_alias()} - not paired"
+                    alias = f"{title} - not paired"
                 else:
                     alias = \
-                        f"Cluster {cluster.get_alias()}" \
+                        f"{title}" \
                         f" - similar to: {similar_cluster} "\
                         f"- similarity: {similarity:.2f}"
             elif sort_by.name == ClusterSorting.CENTROID_SIMILARITY.name:
@@ -103,7 +106,7 @@ class AnnotationController:
                     clusters_meta_info[
                         cluster.id]['average_similarity_from_centroid']
                 alias = \
-                    f"Cluster {cluster.get_alias()}" \
+                    f"{title}" \
                     f" - cluster centroid: {cluster_centroid}"\
                     f" - average similarity: {average_similarity:.2f}"
                 total_average_similarity += average_similarity

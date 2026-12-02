@@ -88,6 +88,7 @@ function getKeyphraseType(keyphrase, adjudicatorCluster, annotator1Cluster, anno
 
 const AdjudicatorClusterChips = ({
   clusterId,
+  clusterTitle,
   adjudicatorCluster = [],
   annotator1Cluster = [],
   annotator2Cluster = [],
@@ -220,7 +221,7 @@ const AdjudicatorClusterChips = ({
       }}
     >
       <h6 style={{ margin: '0 0 8px 0', fontSize: '1rem' }}>
-        Cluster {clusterId} - Adjudicação
+        {clusterTitle || `Cluster ${clusterId}`} - Adjudicação
       </h6>
 
       {/* Apenas a união — as cores dos chips indicam o estado visualmente */}

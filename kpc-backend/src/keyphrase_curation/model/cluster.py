@@ -9,6 +9,17 @@ from itertools import combinations
 from statistics import mean
 from typing import Dict
 
+# the last cluster (cluster_ids_length) holds the discarded keyphrases
+DISCARD_CLUSTER_LABEL = 'Cluster de descarte'
+
+
+def cluster_title(cluster_id, cluster_ids_length, alias=None):
+    '''"Cluster N", shown on the screens; the discard cluster says so'''
+    title = f'Cluster {cluster_id if alias is None else alias}'
+    if int(cluster_id) == int(cluster_ids_length):
+        title += f' ({DISCARD_CLUSTER_LABEL})'
+    return title
+
 
 @unique
 class ClusterSorting(Enum):

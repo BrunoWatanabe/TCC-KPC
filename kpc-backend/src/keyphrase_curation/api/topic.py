@@ -9,7 +9,7 @@ from keyphrase_curation.model.annotation import \
 from keyphrase_curation import config
 from typing import Dict, List, Tuple, Optional
 from keyphrase_curation.model.keyphrase import KeyphraseSorting
-from keyphrase_curation.model.cluster import ClusterSorting
+from keyphrase_curation.model.cluster import ClusterSorting, cluster_title
 # @model: specs/002-pairwise-similarity-fix/model/classes.puml
 # RF: RF-003 — Conversão numpy → Python nativo no retorno da API
 from keyphrase_curation.util.json_encoder import NumpyConverter
@@ -423,7 +423,9 @@ def _get_adjudicator_clusters_data(username: str, topic: str) -> dict:
                 f"{data['keyphrases'][str(kp_id)]['keyphrase']}({kp_id})"
                 for kp_id in cluster['keyphrases']
             ]
-            clusters[str(cluster_id)] = [f"Cluster {cluster_id}", keyphrases]
+            clusters[str(cluster_id)] = [
+                cluster_title(cluster_id, config['cluster_ids_length']),
+                keyphrases]
         return clusters
 
     annotator1_data = load_data(config['dataset_path'] + '/' + sources[0])
@@ -451,7 +453,7 @@ def _get_adjudicator_clusters_data(username: str, topic: str) -> dict:
         kp1 = set(annotator1_clusters.get(cluster_id, [None, []])[1])
         kp2 = set(annotator2_clusters.get(cluster_id, [None, []])[1])
         union_clusters[cluster_id] = [
-            f"Cluster {cluster_id}",
+            cluster_title(cluster_id, config['cluster_ids_length']),
             sorted(kp1.union(kp2))
         ]
 

@@ -5,6 +5,7 @@ import unittest
 
 from keyphrase_curation.model.annotation import \
     ClusterAnnotation, KeyphraseCurationFile
+from keyphrase_curation.model.cluster import cluster_title
 from keyphrase_curation.model.keyphrase import KeyphraseEmbeddings
 
 CLUSTER_IDS_LENGTH = 33
@@ -18,6 +19,19 @@ def blank_clusters():
         str(i): {'keyphrases': [], 'selected': 0, 'keyphrase1_selected': 0,
                  'keyphrase2_selected': 0, 'alias': ''}
         for i in range(1, CLUSTER_IDS_LENGTH + 1)}
+
+
+class TestClusterTitle(unittest.TestCase):
+
+    def test_title(self):
+        self.assertEqual(cluster_title(5, 33), 'Cluster 5')
+        self.assertEqual(cluster_title(33, 33),
+                         'Cluster 33 (Cluster de descarte)')
+        # ids come as text from the annotation files
+        self.assertEqual(cluster_title('33', 33),
+                         'Cluster 33 (Cluster de descarte)')
+        self.assertEqual(cluster_title(33, 33, alias='33'),
+                         'Cluster 33 (Cluster de descarte)')
 
 
 class TestMoveOutOfCluster(unittest.TestCase):

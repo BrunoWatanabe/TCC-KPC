@@ -29,11 +29,14 @@ export default function AdjudicatorClusters({ clustersAnnotationData = {}, onAdj
         const annotator1Kps = (clustersAnnotationData.annotator1?.[clusterId] || [])[1] || [];
         const annotator2Kps = (clustersAnnotationData.annotator2?.[clusterId] || [])[1] || [];
         const unionKps = (union[clusterId] || [])[1] || [];
+        // título vindo do backend ("Cluster N", ou "Cluster N (Cluster de descarte)")
+        const clusterTitle = (union[clusterId] || [])[0];
 
         return (
           <AdjudicatorClusterChips
             key={clusterId}
             clusterId={Number(clusterId)}
+            clusterTitle={clusterTitle}
             adjudicatorCluster={adjudicatorKps}
             annotator1Cluster={annotator1Kps}
             annotator2Cluster={annotator2Kps}
